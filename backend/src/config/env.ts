@@ -15,7 +15,10 @@ const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
-  FRONTEND_URL: z.string().url().default('http://localhost:4200'),
+  // Hosts like Render set RENDER_EXTERNAL_URL automatically (e.g. https://kakawet.onrender.com).
+  FRONTEND_URL: z.string().url().default(process.env.RENDER_EXTERNAL_URL || 'http://localhost:4200'),
+  // Single-server mode: if set, the API also serves the built Angular app from this folder.
+  STATIC_DIR: z.string().optional().default(''),
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
   COOKIE_SECURE: bool,
   SCHEDULER_INTERVAL_SECONDS: z.coerce.number().int().min(1).default(15),

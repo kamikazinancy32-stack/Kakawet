@@ -235,6 +235,25 @@ or import [`docs/kakawet.postman_collection.json`](docs/kakawet.postman_collecti
 **Recommended layout:** serve the Angular build and the API from the **same domain**, with a reverse
 proxy sending `/api/*` to Node. This is what `frontend/nginx.conf` does.
 
+### On Render (one click, free tier)
+
+The repo includes a [`render.yaml`](render.yaml) Blueprint. It creates **one web service** (the API
+also serves the Angular app, so site and API share one URL and the draw scheduler runs inside it)
+plus a **PostgreSQL** database.
+
+1. Push the repo to GitHub.
+2. On [render.com](https://render.com): **New → Blueprint**, connect GitHub, pick the repo, **Apply**.
+3. Wait for the first build (~5 min). Your app is live at `https://kakawet-xxxx.onrender.com`.
+4. Optional: create the platform admin from the service's **Shell** tab:
+   `cd backend && npm run make-admin -- you@example.com` (register that account on the site first).
+
+Free-tier caveats: the service sleeps after ~15 minutes without visits (the first visit then takes
+~1 minute, and scheduled draws run as soon as it wakes), and the free database expires after 30 days.
+Use a paid instance for a real exchange.
+
+**Single-server mode** works on any Node host: build the frontend, then start the backend with
+`STATIC_DIR=../frontend/dist/frontend/browser`.
+
 ### With Docker Compose
 
 ```bash

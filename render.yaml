@@ -1,0 +1,56 @@
+# Render Blueprint: deploys Kakawet as ONE web service (API + Angular app on the
+# same URL, with the draw scheduler running inside it) plus a PostgreSQL database.
+#
+# Deploy: Render dashboard → New → Blueprint → pick this GitHub repo → Apply.
+# Render sets RENDER_EXTERNAL_URL automatically, which Kakawet uses as FRONTEND_URL
+# (links in emails, CORS). Set FRONTEND_URL yourself if you add a custom domain.
+services:
+  - type: web
+    name: kakawet
+    runtime: node
+    plan: free
+    region: frankfurt
+    # --include=dev: the build needs TypeScript, Angular CLI and Prisma CLI even though NODE_ENV=production.
+    buildCommand: >-
+      npm ci --include=dev --prefix frontend &&
+      npm run build --prefix frontend &&
+      npm ci --include=dev --prefix backend &&
+      npm run build --prefix backend
+    # Apply pending database migrations, then start the API (+ scheduler).
+    startCommand: cd backend && npx prisma migrate deploy && node dist/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: kakawet-db
+          property: connectionString
+      - key: STATIC_DIR
+        value: ../frontend/dist/frontend/browser
+      - key: COOKIE_SECURE
+        value: 'true'
+      - key: SCHEDULER_ENABLED
+        value: 'true'
+      # Optional - fill in on Render to send real emails / allow image uploads.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+
+databases:
+  - name: kakawet-db
+    plan: free
+    region: frankfurt
+    databaseName: kakawet
+    user: kakawet

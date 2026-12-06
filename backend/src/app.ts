@@ -9,6 +9,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
+import path from 'node:path';
 import { pinoHttp } from 'pino-http';
 import { env, isProduction } from './config/env.js';
 import { logger } from './lib/logger.js';
@@ -24,7 +25,19 @@ export function createApp() {
   app.disable('x-powered-by');
   if (isProduction) app.set('trust proxy', 1); // behind a load balancer / reverse proxy
 
-  app.use(helmet());
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          // The Angular app (when served from here) loads Google Fonts and shows
+          // wishlist images from any HTTPS site; everything else stays same-origin.
+          'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+          'font-src': ["'self'", 'https://fonts.gstatic.com', 'data:'],
+          'img-src': ["'self'", 'data:', 'https:'],
+        },
+      },
+    }),
+  );
   app.use(
     cors({
       origin: env.FRONTEND_URL, // only our Angular app may call the API from a browser
@@ -45,6 +58,20 @@ export function createApp() {
   app.use(loadSession);
 
   app.use('/api', globalLimiter, apiRouter);
+
+  // Single-server mode (production): serve the built Angular app too, so the
+  // site and the API share one origin - no CORS, and cookies just work.
+  if (env.STATIC_DIR) {
+    const root = path.resolve(env.STATIC_DIR);
+    // Hashed bundles (main-AB12.js) never change -> cache them for a long time.
+    app.use(express.static(root, { index: false, maxAge: '30d', immutable: true }));
+    // Angular routes (/groups/123, /events/...) all get index.html, never cached.
+    app.get(/^(?!\/api\/).*/, (req, res, next) => {
+      if (!req.accepts('html')) return next();
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(root, 'index.html'));
+    });
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

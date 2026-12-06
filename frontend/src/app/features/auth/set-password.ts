@@ -8,6 +8,7 @@ import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angula
 import { Router } from '@angular/router';
 import { errorMessage } from '../../core/api';
 import { AuthStore } from '../../core/auth.store';
+import { CelebrationService } from '../../core/celebration.service';
 import { FieldError } from '../../shared/form-utils';
 import { AuthLayout } from './auth-layout';
 
@@ -49,6 +50,7 @@ import { AuthLayout } from './auth-layout';
 export class SetPassword {
   protected readonly auth = inject(AuthStore);
   private readonly router = inject(Router);
+  private readonly celebration = inject(CelebrationService);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly mismatch = signal(false);
@@ -69,6 +71,8 @@ export class SetPassword {
     try {
       await this.auth.setInitialPassword(password);
       await this.router.navigateByUrl('/dashboard');
+      // A managed profile's sign-in is only complete now - welcome them in.
+      this.celebration.celebrate('signin', this.auth.user()?.displayName ?? '');
     } catch (err) {
       this.error.set(errorMessage(err));
     } finally {

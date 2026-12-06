@@ -3,6 +3,8 @@ import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angula
 import { Router, RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/api';
 import { AuthStore } from '../../core/auth.store';
+import { CelebrationService } from '../../core/celebration.service';
+import { RememberedIdentity } from '../../core/remembered-identity';
 import { FieldError } from '../../shared/form-utils';
 import { AuthLayout } from './auth-layout';
 import { safeReturnUrl } from './login';
@@ -50,6 +52,8 @@ export class Register {
   readonly returnUrl = input<string>();
   private readonly auth = inject(AuthStore);
   private readonly router = inject(Router);
+  private readonly celebration = inject(CelebrationService);
+  private readonly remembered = inject(RememberedIdentity);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
 
@@ -66,8 +70,11 @@ export class Register {
     this.error.set('');
     try {
       const v = this.form.getRawValue();
-      await this.auth.register({ ...v, displayName: v.displayName.trim(), email: v.email.trim() });
+      const user = await this.auth.register({ ...v, displayName: v.displayName.trim(), email: v.email.trim() });
+      // Only reached when the account was created. Prefill sign-in next time.
+      this.remembered.remember(user.email ?? v.email);
       await this.router.navigateByUrl(safeReturnUrl(this.returnUrl()));
+      this.celebration.celebrate('signup', user.displayName);
     } catch (err) {
       this.error.set(errorMessage(err));
     } finally {
