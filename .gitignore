@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Environment files (secrets!)
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+frontend/.angular/
+coverage/
+
+# Generated Prisma client (re-created by `npm install` / `prisma generate`)
+backend/src/generated/
+
+# Local embedded PostgreSQL data
+backend/.pgdata/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json

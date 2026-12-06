@@ -1,0 +1,407 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Kakawet database schema
+//
+// Reading guide (for people new to databases):
+//  • Each `model` becomes a PostgreSQL table.
+//  • `@id` is the primary key: a unique identifier for each row.
+//  • A field like `groupId` + `@relation(fields: [groupId], references: [id])`
+//    is a FOREIGN KEY: the database refuses rows that point at something that
+//    doesn't exist.
+//  • `@@unique([...])` is a UNIQUE CONSTRAINT: the database refuses duplicates.
+//  • `@@index([...])` makes lookups on those columns fast.
+//  • `onDelete: Cascade` means "when the parent row is deleted, delete this too".
+// ─────────────────────────────────────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Enums ───────────────────────────────────────────────────────────────────
+
+enum PlatformRole {
+  USER
+  PLATFORM_ADMIN
+}
+
+enum AccountType {
+  STANDARD // registered with their own email + password
+  MANAGED // created by a group admin (e.g. for a child), logs in with a username
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum GroupStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum GroupRole {
+  ADMIN
+  MEMBER
+}
+
+enum MembershipStatus {
+  PENDING // joined via invitation but the group requires admin approval
+  ACTIVE
+}
+
+enum GameMode {
+  SECRET_SANTA
+  WHITE_ELEPHANT
+}
+
+enum EventStatus {
+  DRAFT
+  REGISTRATION_OPEN
+  REGISTRATION_CLOSED // registration ended but the draw is not ready (e.g. odd participant count)
+  SCHEDULED // registration ended, participants valid, draw waiting for its time
+  DRAW_COMPLETED
+  EXCHANGE_COMPLETED
+  CANCELLED
+}
+
+enum DrawJobStatus {
+  PENDING // waiting for runAt
+  RUNNING // claimed by a worker
+  SUCCEEDED
+  BLOCKED // cannot run until the organiser fixes something (e.g. odd participant count)
+  FAILED // unexpected error; will be retried with backoff
+}
+
+enum GiftProgressStatus {
+  NOT_STARTED
+  PLANNING
+  GIFT_SELECTED
+  GIFT_PURCHASED
+  GIFT_PREPARED
+}
+
+// ─── Accounts ────────────────────────────────────────────────────────────────
+
+model User {
+  id                 String       @id @default(uuid()) @db.Uuid
+  email              String?      @unique // null for managed profiles; always stored lower-case
+  username           String?      @unique // only for managed profiles
+  passwordHash       String?
+  displayName        String
+  avatarUrl          String?
+  accountType        AccountType  @default(STANDARD)
+  platformRole       PlatformRole @default(USER)
+  status             UserStatus   @default(ACTIVE)
+  mustSetPassword    Boolean      @default(false) // managed profile still using its one-time access code
+  emailNotifications Boolean      @default(true)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  sessions          Session[]
+  memberships       GroupMember[]
+  groupsCreated     Group[]            @relation("GroupCreator")
+  invitationsMade   Invitation[]
+  eventsCreated     Event[]            @relation("EventCreator")
+  participations    EventParticipant[]
+  notifications     Notification[]
+  managedProfile    ManagedProfile?    @relation("ManagedUser")
+  profilesManaged   ManagedProfile[]   @relation("ProfileManager")
+  auditLogs         AuditLog[]
+
+  @@map("users")
+}
+
+/// A login session. The browser holds a random token in an HTTP-only cookie;
+/// we only store its SHA-256 hash, so a leaked database can't be used to log in.
+model Session {
+  id         String   @id @default(uuid()) @db.Uuid
+  tokenHash  String   @unique
+  userId     String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  userAgent  String?
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+/// Links a managed user (e.g. a child) to the admin who created it.
+/// The manager can reset the access code but can NEVER read the profile's assignment.
+model ManagedProfile {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @unique @db.Uuid
+  user      User     @relation("ManagedUser", fields: [userId], references: [id], onDelete: Cascade)
+  managerId String?  @db.Uuid
+  manager   User?    @relation("ProfileManager", fields: [managerId], references: [id], onDelete: SetNull)
+  groupId   String   @db.Uuid
+  group     Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([managerId])
+  @@index([groupId])
+  @@map("managed_profiles")
+}
+
+// ─── Groups ──────────────────────────────────────────────────────────────────
+
+model Group {
+  id              String      @id @default(uuid()) @db.Uuid
+  name            String
+  description     String?
+  status          GroupStatus @default(ACTIVE)
+  requireApproval Boolean     @default(false)
+  createdById     String?     @db.Uuid
+  createdBy       User?       @relation("GroupCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  archivedAt      DateTime?
+
+  members         GroupMember[]
+  invitations     Invitation[]
+  events          Event[]
+  managedProfiles ManagedProfile[]
+  auditLogs       AuditLog[]
+
+  @@map("groups")
+}
+
+/// The many-to-many link between users and groups ("who belongs where, with what role").
+model GroupMember {
+  id        String           @id @default(uuid()) @db.Uuid
+  groupId   String           @db.Uuid
+  group     Group            @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId    String           @db.Uuid
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      GroupRole        @default(MEMBER)
+  status    MembershipStatus @default(ACTIVE)
+  joinedAt  DateTime         @default(now())
+
+  @@unique([groupId, userId]) // a user can be in a group only once
+  @@index([userId])
+  @@map("group_members")
+}
+
+/// An invitation has a long secret link token AND a short human-friendly code.
+/// Both are stored only as hashes - the plain values are shown once, on creation.
+model Invitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  groupId     String    @db.Uuid
+  group       Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdById String?   @db.Uuid
+  createdBy   User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  tokenHash   String    @unique
+  codeHash    String    @unique
+  label       String?
+  email       String?
+  expiresAt   DateTime?
+  maxUses     Int?
+  useCount    Int       @default(0)
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([groupId])
+  @@map("invitations")
+}
+
+// ─── Events ──────────────────────────────────────────────────────────────────
+
+model Event {
+  id                   String      @id @default(uuid()) @db.Uuid
+  groupId              String      @db.Uuid
+  group                Group       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdById          String?     @db.Uuid
+  createdBy            User?       @relation("EventCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  name                 String
+  description          String?
+  gameMode             GameMode    @default(SECRET_SANTA)
+  status               EventStatus @default(DRAFT)
+  timezone             String // IANA name, e.g. "Africa/Kigali"
+  registrationOpensAt  DateTime // all timestamps are stored in UTC
+  registrationClosesAt DateTime
+  drawAt               DateTime
+  exchangeAt           DateTime
+  wishlistDeadline     DateTime? // null = wishlists editable until exchangeAt
+  currency             String      @default("USD")
+  budgetMinCents       Int?
+  budgetMaxCents       Int?
+  wishlistRequired     Boolean     @default(false)
+  autoEnrollMembers    Boolean     @default(false) // enrol every active member when published
+  drawBlockedReason    String?
+  publishedAt          DateTime?
+  drawCompletedAt      DateTime?
+  cancelledAt          DateTime?
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  participants       EventParticipant[]
+  assignments        Assignment[]
+  drawJob            DrawJob?
+  whiteElephantTurns WhiteElephantTurn[]
+  auditLogs          AuditLog[]
+
+  @@index([groupId])
+  @@index([status, registrationClosesAt])
+  @@index([status, exchangeAt])
+  @@map("events")
+}
+
+model EventParticipant {
+  id       String   @id @default(uuid()) @db.Uuid
+  eventId  String   @db.Uuid
+  event    Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId   String   @db.Uuid
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt DateTime @default(now())
+
+  wishlist          Wishlist?
+  givingAssignment  Assignment?        @relation("Giver")
+  receivingAssignment Assignment?      @relation("Recipient")
+  whiteElephantTurn WhiteElephantTurn?
+
+  @@unique([eventId, userId]) // a user joins an event at most once
+  @@unique([eventId, id]) // lets assignments prove both people are in the SAME event
+  @@index([userId])
+  @@map("event_participants")
+}
+
+/// A secret Santa assignment: `giver` buys a gift for `recipient`.
+/// Database-level guarantees (see also the CHECK constraint in the migration):
+///  • one recipient per giver per event   -> @@unique([eventId, giverId])
+///  • one giver per recipient per event   -> @@unique([eventId, recipientId])
+///  • giver and recipient belong to this event (composite foreign keys)
+///  • giverId <> recipientId (no self-assignment)
+model Assignment {
+  id          String           @id @default(uuid()) @db.Uuid
+  eventId     String           @db.Uuid
+  event       Event            @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  giverId     String           @db.Uuid
+  giver       EventParticipant @relation("Giver", fields: [eventId, giverId], references: [eventId, id], onDelete: Restrict)
+  recipientId String           @db.Uuid
+  recipient   EventParticipant @relation("Recipient", fields: [eventId, recipientId], references: [eventId, id], onDelete: Restrict)
+  revealedAt  DateTime?
+  createdAt   DateTime         @default(now())
+
+  giftProgress GiftProgress?
+
+  @@unique([eventId, giverId])
+  @@unique([eventId, recipientId])
+  @@map("assignments")
+}
+
+/// Private gift-preparation tracker. Only the giver of the assignment can read it.
+model GiftProgress {
+  id           String             @id @default(uuid()) @db.Uuid
+  assignmentId String             @unique @db.Uuid
+  assignment   Assignment         @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  status       GiftProgressStatus @default(NOT_STARTED)
+  note         String?
+  updatedAt    DateTime           @updatedAt
+
+  @@map("gift_progress")
+}
+
+/// Database-backed draw job. The scheduler claims it with an atomic UPDATE so
+/// the draw runs exactly once, even with several servers or after a restart.
+model DrawJob {
+  id          String        @id @default(uuid()) @db.Uuid
+  eventId     String        @unique @db.Uuid
+  event       Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  status      DrawJobStatus @default(PENDING)
+  runAt       DateTime
+  attempts    Int           @default(0)
+  lockedAt    DateTime?
+  lockedBy    String?
+  lastError   String?
+  completedAt DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([status, runAt])
+  @@map("draw_jobs")
+}
+
+/// White Elephant uses a random TURN ORDER instead of secret assignments.
+model WhiteElephantTurn {
+  id            String           @id @default(uuid()) @db.Uuid
+  eventId       String           @db.Uuid
+  event         Event            @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  participantId String           @unique @db.Uuid
+  participant   EventParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  position      Int
+
+  @@unique([eventId, position])
+  @@map("white_elephant_turns")
+}
+
+// ─── Wishlists ───────────────────────────────────────────────────────────────
+
+model Wishlist {
+  id            String           @id @default(uuid()) @db.Uuid
+  participantId String           @unique @db.Uuid
+  participant   EventParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  items WishlistItem[]
+
+  @@map("wishlists")
+}
+
+model WishlistItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  wishlistId  String   @db.Uuid
+  wishlist    Wishlist @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  imageUrl    String?
+  priceCents  Int?
+  url         String?
+  position    Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([wishlistId, position])
+  @@map("wishlist_items")
+}
+
+// ─── Notifications & audit ───────────────────────────────────────────────────
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+/// Who did what, for accountability. NEVER stores assignment pairs.
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  actorId   String?  @db.Uuid
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action    String
+  groupId   String?  @db.Uuid
+  group     Group?   @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  eventId   String?  @db.Uuid
+  event     Event?   @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([groupId, createdAt])
+  @@index([eventId])
+  @@map("audit_logs")
+}

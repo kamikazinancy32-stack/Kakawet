@@ -1,0 +1,50 @@
+# Kakawet with Docker
+#
+#   Only the database (for local development):   docker compose up -d db
+#   The whole stack (db + API + web):             docker compose --profile full up --build
+#   then open http://localhost:8080
+#
+# Change the database password and set COOKIE_SECURE=true (HTTPS) before using this anywhere public.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: kakawet
+      POSTGRES_PASSWORD: kakawet
+      POSTGRES_DB: kakawet
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U kakawet']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    profiles: ['full']
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://kakawet:kakawet@db:5432/kakawet
+      FRONTEND_URL: http://localhost:8080
+      # Set to true when serving over HTTPS.
+      COOKIE_SECURE: 'false'
+      SCHEDULER_ENABLED: 'true'
+
+  web:
+    build: ./frontend
+    profiles: ['full']
+    depends_on:
+      - backend
+    ports:
+      - '8080:80'
+
+volumes:
+  pgdata:

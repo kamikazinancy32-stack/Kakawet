@@ -1,0 +1,186 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Kakawet design system
+   "Midnight & ember": deep night tones for mystery, coral + gold for celebration,
+   warm cream as the reading surface.
+   ───────────────────────────────────────────────────────────────────────────── */
+@import 'tailwindcss';
+
+@theme {
+  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+
+  --color-night-950: #100a20;
+  --color-night-900: #1a1233;
+  --color-night-800: #261c49;
+  --color-night-700: #362966;
+  --color-night-600: #4a3a85;
+  --color-night-300: #b4a8dc;
+  --color-night-100: #ebe7f7;
+
+  --color-ember-700: #b8352b;
+  --color-ember-600: #d8473c;
+  --color-ember-500: #ef6355;
+  --color-ember-400: #f5897d;
+  --color-ember-100: #fde5e1;
+  --color-ember-50: #fff4f2;
+
+  --color-gold-500: #e3a417;
+  --color-gold-400: #f3c04a;
+  --color-gold-300: #f8d784;
+  --color-gold-100: #fdf2d3;
+
+  --color-cream-50: #fffbf5;
+  --color-cream-100: #fbf4e8;
+  --color-cream-200: #f3e7d3;
+
+  --color-ink-900: #1d1830;
+  --color-ink-700: #3d3755;
+  --color-ink-500: #6b6584;
+  --color-ink-300: #a9a4bb;
+
+  --color-mint-600: #12866f;
+  --color-mint-500: #1fa88b;
+  --color-mint-100: #d7f3eb;
+
+  --radius-card: 1.25rem;
+  --shadow-soft: 0 1px 2px rgb(29 24 48 / 0.04), 0 8px 24px -8px rgb(29 24 48 / 0.12);
+  --shadow-lift: 0 2px 4px rgb(29 24 48 / 0.06), 0 18px 40px -12px rgb(29 24 48 / 0.22);
+
+  --animate-float: float 6s ease-in-out infinite;
+  --animate-twinkle: twinkle 3s ease-in-out infinite;
+  --animate-pop-in: pop-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+  --animate-fade-up: fade-up 0.5s ease-out both;
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0) rotate(-2deg); }
+    50% { transform: translateY(-10px) rotate(2deg); }
+  }
+  @keyframes twinkle {
+    0%, 100% { opacity: 0.25; transform: scale(0.8); }
+    50% { opacity: 1; transform: scale(1.1); }
+  }
+  @keyframes pop-in {
+    from { opacity: 0; transform: scale(0.6); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body {
+    @apply bg-cream-50 text-ink-900 font-sans;
+  }
+  h1, h2, h3 {
+    @apply font-display tracking-tight;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ember-500;
+  }
+  ::selection {
+    @apply bg-gold-300 text-ink-900;
+  }
+}
+
+
+/* Base pieces defined as utilities so other classes can @apply them. */
+@utility btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold
+      transition duration-150 select-none cursor-pointer
+      disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98];
+  }
+@utility card {
+    @apply rounded-(--radius-card) bg-white shadow-(--shadow-soft) ring-1 ring-ink-900/5;
+  }
+
+@layer components {
+  /* Buttons */
+
+  .btn-primary {
+    @apply btn bg-ember-500 text-white shadow-[0_6px_16px_-6px_rgb(239_99_85/0.7)] hover:bg-ember-600;
+  }
+  .btn-dark {
+    @apply btn bg-night-900 text-white hover:bg-night-800;
+  }
+  .btn-gold {
+    @apply btn bg-gold-400 text-night-950 hover:bg-gold-300;
+  }
+  .btn-secondary {
+    @apply btn bg-white text-ink-900 ring-1 ring-ink-900/10 hover:bg-cream-100;
+  }
+  .btn-ghost {
+    @apply btn text-ink-700 hover:bg-ink-900/5;
+  }
+  .btn-danger {
+    @apply btn bg-white text-ember-700 ring-1 ring-ember-600/30 hover:bg-ember-50;
+  }
+  .btn-sm {
+    @apply px-3.5 py-1.5 text-xs;
+  }
+
+  /* Surfaces */
+
+  .card-pad {
+    @apply card p-5 sm:p-6;
+  }
+  .night-panel {
+    @apply relative overflow-hidden rounded-(--radius-card) bg-night-900 text-white;
+    background-image:
+      radial-gradient(circle at 15% 20%, rgb(239 99 85 / 0.25), transparent 40%),
+      radial-gradient(circle at 85% 80%, rgb(243 192 74 / 0.18), transparent 45%);
+  }
+
+  /* Forms */
+  .label {
+    @apply mb-1.5 block text-sm font-semibold text-ink-700;
+  }
+  .input {
+    @apply block w-full rounded-xl border-0 bg-white px-3.5 py-2.5 text-sm text-ink-900
+      ring-1 ring-ink-900/15 placeholder:text-ink-300
+      transition focus:ring-2 focus:ring-ember-500 focus:outline-none
+      disabled:bg-cream-100 disabled:text-ink-500;
+  }
+  .input.ng-invalid.ng-touched {
+    @apply ring-ember-600;
+  }
+  .hint {
+    @apply mt-1.5 text-xs text-ink-500;
+  }
+  .field-error {
+    @apply mt-1.5 text-xs font-medium text-ember-700;
+  }
+  .checkbox {
+    @apply size-4 rounded border-ink-300 text-ember-500 accent-ember-500;
+  }
+
+  /* Small pieces */
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold;
+  }
+  .eyebrow {
+    @apply text-xs font-bold tracking-[0.14em] text-ember-600 uppercase;
+  }
+  .link {
+    @apply font-semibold text-ember-600 underline-offset-4 hover:underline;
+  }
+  .page {
+    @apply mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-10;
+  }
+  .page-narrow {
+    @apply mx-auto w-full max-w-2xl px-4 py-6 sm:px-6 sm:py-10;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
