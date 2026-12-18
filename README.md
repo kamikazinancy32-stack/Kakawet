@@ -164,6 +164,7 @@ All backend configuration lives in `backend/.env` (see `backend/.env.example`). 
 | Variable | Required | Description |
 |---|---|---|
 | `DATABASE_URL` | ✅ | PostgreSQL connection string |
+| `DATABASE_URL_UNPOOLED` | | Optional direct connection string for Prisma migrations when `DATABASE_URL` uses a pooler |
 | `TEST_DATABASE_URL` | for tests | A **separate** database used and wiped by `npm test` |
 | `FRONTEND_URL` | ✅ | Where the Angular app is served (CORS + links in emails) |
 | `PORT` | | API port (default 3000) |
@@ -235,21 +236,29 @@ or import [`docs/kakawet.postman_collection.json`](docs/kakawet.postman_collecti
 **Recommended layout:** serve the Angular build and the API from the **same domain**, with a reverse
 proxy sending `/api/*` to Node. This is what `frontend/nginx.conf` does.
 
-### On Render (one click, free tier)
+### On Render with a free Neon database
 
-The repo includes a [`render.yaml`](render.yaml) Blueprint. It creates **one web service** (the API
-also serves the Angular app, so site and API share one URL and the draw scheduler runs inside it)
-plus a **PostgreSQL** database.
+The repo includes a [`render.yaml`](render.yaml) Blueprint. It creates **one free web service** (the
+API also serves the Angular app, so site and API share one URL and the draw scheduler runs inside it).
+The Blueprint expects an external database URL so you can use Neon’s free PostgreSQL plan instead of
+Render’s short-lived free database.
 
-1. Push the repo to GitHub.
-2. On [render.com](https://render.com): **New → Blueprint**, connect GitHub, pick the repo, **Apply**.
-3. Wait for the first build (~5 min). Your app is live at `https://kakawet-xxxx.onrender.com`.
-4. Optional: create the platform admin from the service's **Shell** tab:
+1. Create a free PostgreSQL project at [Neon](https://neon.com/), then copy its pooled and direct
+   connection strings. Set `DATABASE_URL` to the pooled URL and `DATABASE_URL_UNPOOLED` to the direct
+   URL; keep both secret. The app uses the pooled URL and Prisma uses the direct URL for migrations.
+2. Push the repo to GitHub.
+3. On [render.com](https://render.com): **New → Blueprint**, connect GitHub, pick the repo, **Apply**,
+   then enter both Neon URLs when prompted.
+4. Wait for the first build (~5 min). Your app is live at `https://kakawet-xxxx.onrender.com`.
+5. Optional: create the platform admin from the service's **Shell** tab:
    `cd backend && npm run make-admin -- you@example.com` (register that account on the site first).
 
-Free-tier caveats: the service sleeps after ~15 minutes without visits (the first visit then takes
-~1 minute, and scheduled draws run as soon as it wakes), and the free database expires after 30 days.
-Use a paid instance for a real exchange.
+Free-tier caveats: Render’s free web service sleeps after about 15 minutes without visits, so scheduled
+draws can be delayed until it wakes. Neon’s free database has storage and compute quotas and scales to
+zero while idle; the first request after it pauses can be slower. This is free for small groups, but it
+does not provide an always-on, backed-up production service. Supabase is another free PostgreSQL
+option (500 MB; projects pause after a week of inactivity). Check each provider’s current limits
+before inviting people. Configure SMTP if participants need invitation and event emails.
 
 **Single-server mode** works on any Node host: build the frontend, then start the backend with
 `STATIC_DIR=../frontend/dist/frontend/browser`.
@@ -262,7 +271,9 @@ docker compose --profile full up --build
 ```
 
 This builds the API image (which runs `prisma migrate deploy` on start) and an nginx image serving
-Angular and proxying `/api`.
+Angular and proxying `/api`. The default Compose database is local PostgreSQL. To use a remote
+PostgreSQL database instead, place `DATABASE_URL` and (if pooled) `DATABASE_URL_UNPOOLED` in a
+root-level, untracked `.env` file beside `docker-compose.yml`; Compose passes them to the API.
 
 ### Manual / PaaS checklist
 

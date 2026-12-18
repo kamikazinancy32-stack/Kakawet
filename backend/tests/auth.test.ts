@@ -4,6 +4,14 @@ import { Client, PASSWORD, registerClient, resetDb } from './helpers.js';
 
 beforeEach(resetDb);
 
+describe('health check', () => {
+  it('reports healthy when the database is reachable', async () => {
+    const res = await new Client().get('/api/health');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ok' });
+  });
+});
+
 describe('registration & login', () => {
   it('registers, sets an HTTP-only session cookie, and never returns the password hash', async () => {
     const client = await new Client().init();

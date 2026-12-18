@@ -10,13 +10,21 @@ import * as auth from '../controllers/auth.controller.js';
 import * as events from '../controllers/event.controller.js';
 import * as groups from '../controllers/group.controller.js';
 import * as misc from '../controllers/misc.controller.js';
+import { logger } from '../lib/logger.js';
+import { prisma } from '../lib/prisma.js';
 import { requireAuth, requireAuthAllowingSetup, requirePlatformAdmin } from '../middleware/auth.js';
 import { authLimiter, invitationLimiter } from '../middleware/rate-limit.js';
 
 export const apiRouter = Router();
 
-apiRouter.get('/health', (_req, res) => {
-  res.json({ status: 'ok' });
+apiRouter.get('/health', async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ status: 'ok' });
+  } catch (err) {
+    logger.error({ err }, 'Health check failed');
+    res.status(503).json({ status: 'unavailable' });
+  }
 });
 
 // ─── Auth & account ──────────────────────────────────────────────────────────

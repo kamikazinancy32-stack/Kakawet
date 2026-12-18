@@ -1,5 +1,6 @@
 # Render Blueprint: deploys Kakawet as ONE web service (API + Angular app on the
-# same URL, with the draw scheduler running inside it) plus a PostgreSQL database.
+# same URL, with the draw scheduler running inside it). Supply a free Neon
+# PostgreSQL connection URL when applying the Blueprint.
 #
 # Deploy: Render dashboard → New → Blueprint → pick this GitHub repo → Apply.
 # Render sets RENDER_EXTERNAL_URL automatically, which Kakawet uses as FRONTEND_URL
@@ -25,9 +26,9 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        fromDatabase:
-          name: kakawet-db
-          property: connectionString
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
       - key: STATIC_DIR
         value: ../frontend/dist/frontend/browser
       - key: COOKIE_SECURE
@@ -47,10 +48,3 @@ services:
         sync: false
       - key: CLOUDINARY_API_SECRET
         sync: false
-
-databases:
-  - name: kakawet-db
-    plan: free
-    region: frankfurt
-    databaseName: kakawet
-    user: kakawet
