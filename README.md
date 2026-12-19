@@ -11,18 +11,68 @@ wishlists, and let the server perform a fair, secret draw automatically at the t
 
 ## Contents
 
-1. [Features](#features)
-2. [Technology stack](#technology-stack)
-3. [Project structure](#project-structure)
-4. [Prerequisites](#prerequisites)
-5. [Getting started](#getting-started)
-6. [Environment variables](#environment-variables)
-7. [Database & Prisma](#database--prisma)
-8. [Running tests](#running-tests)
-9. [API overview](#api-overview)
-10. [Deployment](#deployment)
-11. [Optional integrations](#optional-integrations)
-12. [Further reading](#further-reading)
+1. [Current status and handoff](#current-status-and-handoff)
+2. [Features](#features)
+3. [Technology stack](#technology-stack)
+4. [Project structure](#project-structure)
+5. [Prerequisites](#prerequisites)
+6. [Getting started](#getting-started)
+7. [Environment variables](#environment-variables)
+8. [Database & Prisma](#database--prisma)
+9. [Running tests](#running-tests)
+10. [API overview](#api-overview)
+11. [Deployment](#deployment)
+12. [Optional integrations](#optional-integrations)
+13. [Further reading](#further-reading)
+
+---
+
+## Current status and handoff
+
+**Updated: 2026-12-19.** Kakawet is ready to run locally and has deployment configuration, but it
+does not have a public deployment yet.
+
+| Area | Status |
+|---|---|
+| Repository | `https://github.com/kamikazinancy32-stack/Kakawet`, branch `main` |
+| Local app | Docker Compose stack verified at `http://localhost:8080` |
+| Backend checks | 57 tests, typecheck, and production build passed |
+| Frontend | Production build passed |
+| Deployment config | Render Blueprint is in `render.yaml`; deployment preparation is on `main` |
+| Public hosting | Not deployed; no Neon project or public Kakawet URL exists yet |
+
+### Continue on another computer
+
+Install Git and Docker Desktop, clone the repository, and start a fresh local stack from
+PowerShell:
+
+```powershell
+git clone https://github.com/kamikazinancy32-stack/Kakawet.git
+Set-Location Kakawet
+docker compose --profile full up --build
+```
+
+Open `http://localhost:8080`. Stop the services with `docker compose --profile full down`. The local
+PostgreSQL data is kept in a Docker volume on that computer; it is not copied by Git. Do not add
+`-v` when stopping the stack unless you intentionally want to delete that local database.
+
+### Remaining deployment steps
+
+1. Create a **free** PostgreSQL project in [Neon](https://neon.com/), named `kakawet`. Choose
+   Frankfurt if available to match the Render region.
+2. In [Render](https://render.com/), create a **Blueprint** from
+   `kamikazinancy32-stack/Kakawet`, branch `main`. Keep the `kakawet` web service on the **Free**
+   plan; `render.yaml` uses Neon rather than creating a Render database.
+3. In Render's environment-variable prompt, set `DATABASE_URL` to Neon's pooled connection string
+   and `DATABASE_URL_UNPOOLED` to its direct connection string. Enter them only in Render's
+   secret fields; never put credentials in this README, Git, or chat. Optional SMTP and Cloudinary
+   fields can be left blank.
+4. Apply the Blueprint and wait for the build and database migrations. Confirm `/api/health` reports
+   healthy and the site loads before sharing the `onrender.com` URL.
+
+The free Render service sleeps when idle and Neon can scale to zero, so the first request may be
+slow and scheduled draws may be delayed while the service wakes. Review the [deployment
+notes](#deployment) before inviting real users.
 
 ---
 
@@ -198,7 +248,7 @@ npm run db:studio                                    # browse the data in a web 
 
 ```bash
 cd backend
-npm test                # 56 tests: unit + full HTTP integration against PostgreSQL
+npm test                # 57 tests: unit + full HTTP integration against PostgreSQL
 npm run typecheck
 ```
 
@@ -247,9 +297,11 @@ Render’s short-lived free database.
    connection strings. Set `DATABASE_URL` to the pooled URL and `DATABASE_URL_UNPOOLED` to the direct
    URL; keep both secret. The app uses the pooled URL and Prisma uses the direct URL for migrations.
 2. Push the repo to GitHub.
-3. On [render.com](https://render.com): **New → Blueprint**, connect GitHub, pick the repo, **Apply**,
-   then enter both Neon URLs when prompted.
-4. Wait for the first build (~5 min). Your app is live at `https://kakawet-xxxx.onrender.com`.
+3. On [render.com](https://render.com): **New → Blueprint**, select
+   `kamikazinancy32-stack/Kakawet` on branch `main`, and keep the `kakawet` service on the **Free**
+   plan. Apply the Blueprint and enter both Neon URLs when prompted.
+4. Wait for the build and migrations, then verify `/api/health` and the landing page. Share the
+   assigned `https://kakawet-xxxx.onrender.com` URL only after both are working.
 5. Optional: create the platform admin from the service's **Shell** tab:
    `cd backend && npm run make-admin -- you@example.com` (register that account on the site first).
 
